@@ -11,6 +11,7 @@ import yaml
 from den_media_renderer.domain import (
     MAX_SHORT_DURATION_SECONDS,
     CutShortCommand,
+    ForbiddenDomainError,
     Locale,
     RenderEpisodeCommand,
     SemanticValidationDomainError,
@@ -19,6 +20,7 @@ from den_media_renderer.domain import (
     TopicKey,
     ValidationDomainError,
     ensure_valid_traceparent,
+    validate_safe_file_path,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,12 +51,25 @@ def test_contracts_satisfy_openapi_31_asyncapi_30_and_in_repo_manifest() -> None
     assert openapi["jsonSchemaDialect"] == "https://json-schema.org/draft/2020-12/schema"
     assert "/api/v1/renders" in openapi["paths"]
     assert "/api/v1/renders/shorts" in openapi["paths"]
+    outbox_payload_ref = openapi["components"]["schemas"]["OutboxEventView"]["properties"]["payload"]
+    assert outbox_payload_ref == {"$ref": "#/components/schemas/MediaVideoRenderedPayload"}
+    assert openapi["components"]["schemas"]["MediaVideoRenderedPayload"]["additionalProperties"] is False
+    for code in ("400", "401", "403", "404", "409", "422"):
+        assert code in openapi["paths"]["/api/v1/renders/shorts"]["post"]["responses"]
+    for code in ("400", "401", "403", "404"):
+        assert code in openapi["paths"]["/api/v1/renders/{jobId}"]["get"]["responses"]
+    for code in ("401", "403"):
+        assert code in openapi["paths"]["/api/v1/outbox/events"]["get"]["responses"]
 
     asyncapi = yaml.safe_load((REPO_ROOT / "contracts" / "asyncapi.yaml").read_text(encoding="utf-8"))
     assert asyncapi["asyncapi"] == "3.0.0"
     channel = asyncapi["channels"]["mediaVideoRendered"]
     assert channel["address"] == "den.media.video.rendered.v1"
-    headers = asyncapi["components"]["messages"]["CloudEventHeaders"]
+    assert "CloudEventHeaders" not in asyncapi["components"]["messages"]
+    headers = asyncapi["components"]["schemas"]["CloudEventHeaders"]
+    assert asyncapi["components"]["messages"]["MediaVideoRendered"]["headers"] == {
+        "$ref": "#/components/schemas/CloudEventHeaders"
+    }
     assert headers["additionalProperties"] is False
     assert set(headers["required"]) >= {
         "ce_id",
@@ -72,7 +87,7 @@ def test_contracts_satisfy_openapi_31_asyncapi_30_and_in_repo_manifest() -> None
     assert set(manifest["spec"]["formats"]["shorts"]["allowedAspects"]) == {"9:16", "1:1"}
 
 
-def test_domain_rejects_short_over_180s_inactive_tr_trigger_and_traversal() -> None:
+def test_domain_rejects_short_over_180s_inactive_tr_trigger_and_traversal(tmp_path: Path) -> None:
     with pytest.raises(SemanticValidationDomainError, match="180"):
         CutShortCommand(
             source_main_job_id="ren-123456",
@@ -108,13 +123,35 @@ def test_domain_rejects_short_over_180s_inactive_tr_trigger_and_traversal() -> N
             segments=(seg,),
         ).validate()
 
+    with pytest.raises(ValidationDomainError, match="128"):
+        RenderEpisodeCommand(
+            topic_key=TopicKey.WEEKLY_GLOBAL_EV,
+            locale=Locale.GLOBAL,
+            title="Global EV",
+            voice_wav_path=str(tmp_path / "ok.wav"),
+            mandate_id="mandate-1",
+            idempotency_key="k" * 129,
+            segments=(seg,),
+        ).validate()
 
-def test_traceparent_replaces_all_zero_inputs_with_valid_non_zero_w3c_id() -> None:
-    zero_trace = "00-" + ("0" * 32) + "-" + ("0" * 16) + "-01"
-    generated = ensure_valid_traceparent(zero_trace)
-    assert generated != zero_trace
+    safe_root = tmp_path / "inputs"
+    safe_root.mkdir()
+    outside_file = tmp_path / "outside.wav"
+    outside_file.write_bytes(b"data")
+    with pytest.raises(ForbiddenDomainError, match="outside"):
+        validate_safe_file_path(str(outside_file), "voiceWavPath", allowed_roots=(safe_root,))
+
+
+def test_traceparent_generates_when_absent_and_rejects_malformed_or_zero_inputs() -> None:
+    generated = ensure_valid_traceparent(None)
     assert generated.startswith("00-")
     parts = generated.split("-")
     assert len(parts) == 4
     assert parts[1] != "0" * 32
     assert parts[2] != "0" * 16
+
+    zero_trace = "00-" + ("0" * 32) + "-" + ("0" * 16) + "-01"
+    with pytest.raises(ValidationDomainError, match="traceparent"):
+        ensure_valid_traceparent(zero_trace)
+    with pytest.raises(ValidationDomainError, match="traceparent"):
+        ensure_valid_traceparent("not-a-valid-traceparent")

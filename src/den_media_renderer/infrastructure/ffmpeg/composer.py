@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,12 +15,16 @@ from ...domain import (
     resolution_for_format,
 )
 
+LOGGER = logging.getLogger(__name__)
+
 
 def _run_tool(cmd: list[str]) -> str:
     proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
     if proc.returncode != 0:
+        tool_name = Path(cmd[0]).name
+        LOGGER.warning("Media tool %s exited with %s: %s", tool_name, proc.returncode, proc.stderr[-600:])
         raise SemanticValidationDomainError(
-            f"Media tool {' '.join(cmd[:2])} failed ({proc.returncode}): {proc.stderr[-600:]}",
+            f"Media tool {tool_name} failed with exit code {proc.returncode}.",
             code="ffmpeg_execution_failed",
         )
     return proc.stdout.strip()

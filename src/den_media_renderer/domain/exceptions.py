@@ -19,6 +19,11 @@ class UnauthorizedDomainError(MediaDomainError):
         super().__init__(message, status_code=status_code, code=code)
 
 
+class ForbiddenDomainError(MediaDomainError):
+    def __init__(self, message: str, code: str = "forbidden") -> None:
+        super().__init__(message, status_code=403, code=code)
+
+
 class NotFoundDomainError(MediaDomainError):
     def __init__(self, message: str, code: str = "not_found") -> None:
         super().__init__(message, status_code=404, code=code)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -27,12 +28,18 @@ from den_media_renderer.infrastructure.persistence import SqliteRenderUnitOfWork
 from den_media_renderer.infrastructure.visuals import PillowVisualRenderer
 
 
-DEFAULT_QUICKSTART_WAV = Path(
-    "/Users/alicopur/.cache/den-voice-synth/models/Kizagan-TTS-v1.0-a22aac87/examples/quickstart.wav"
-)
 DEFAULT_MODEL_DIR = Path(
-    "/Users/alicopur/.cache/den-voice-synth/models/Kizagan-TTS-v1.0-a22aac87"
-)
+    os.getenv(
+        "DEN_VOICE_SYNTH_MODEL_DIR",
+        str(Path.home() / ".cache" / "den-voice-synth" / "models" / "Kizagan-TTS-v1.0-a22aac87"),
+    )
+).expanduser()
+DEFAULT_QUICKSTART_WAV = Path(
+    os.getenv(
+        "DEN_VOICE_SYNTH_QUICKSTART_WAV",
+        str(DEFAULT_MODEL_DIR / "examples" / "quickstart.wav"),
+    )
+).expanduser()
 
 
 def _sys_info() -> dict[str, object]:
@@ -107,6 +114,7 @@ def run_benchmark(encoder: str = "libx264", duration_seconds: float = 300.0) -> 
             composer=composer,
             uow=uow,
             clock=SystemClock(),
+            allowed_audio_roots=(root,),
         )
 
         # Build 10 chapters across 300 seconds (30s each) to reflect weekly EV briefing structure

@@ -14,7 +14,7 @@ servers:
     protocol: kafka
     description: Local KRaft Kafka broker fed by den-media-renderer transactional outbox
 components:
-  messages:
+  schemas:
     CloudEventHeaders:
       type: object
       additionalProperties: false
@@ -46,11 +46,12 @@ components:
           pattern: "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$"
         mandateid:
           type: string
+  messages:
     MediaVideoRendered:
       name: MediaVideoRendered
       contentType: application/json
       headers:
-        $ref: "#/components/messages/CloudEventHeaders"
+        $ref: "#/components/schemas/CloudEventHeaders"
       payload:
         type: object
         additionalProperties: false

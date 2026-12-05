@@ -1,4 +1,4 @@
-"""Application service orchestrating separate voice normalization, visual rendering, ffmpeg composition, idempotency, and outbox events."""
+"""Application service orchestrating voice normalization, visuals, ffmpeg composition, idempotency, and outbox."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from ..domain import (
     ShortAspectRatio,
     ensure_valid_traceparent,
     resolution_for_format,
+    validate_safe_file_path,
 )
 from ..domain.ports import (
     AudioPipelinePort,
@@ -90,9 +91,15 @@ class MediaRenderService:
         composer: VideoComposerPort,
         uow: RenderUnitOfWorkPort,
         clock: ClockPort,
+        allowed_audio_roots: tuple[Path, ...] | None = None,
     ) -> None:
-        self._work_root = work_root
+        self._work_root = work_root.expanduser().resolve()
         self._work_root.mkdir(parents=True, exist_ok=True)
+        self._allowed_audio_roots = (
+            tuple(root.expanduser().resolve() for root in allowed_audio_roots)
+            if allowed_audio_roots is not None
+            else (self._work_root,)
+        )
         self._visuals = visuals
         self._audio = audio
         self._composer = composer
@@ -101,13 +108,18 @@ class MediaRenderService:
 
     def render_episode(self, command: RenderEpisodeCommand) -> RenderJob:
         command.validate()
+        voice_path = validate_safe_file_path(
+            command.voice_wav_path,
+            "voiceWavPath",
+            allowed_roots=self._allowed_audio_roots,
+        )
         request_hash = _canonical_hash(
             {
                 "topic_key": command.topic_key.value,
                 "locale": command.locale.value,
                 "title": command.title,
                 "subtitle": command.subtitle,
-                "voice_wav_path": str(Path(command.voice_wav_path).expanduser().resolve()),
+                "voice_wav_path": str(voice_path),
                 "mandate_id": command.mandate_id,
                 "tr_tariff_trigger_active": command.tr_tariff_trigger_active,
                 "dry_run": command.dry_run,
@@ -118,22 +130,29 @@ class MediaRenderService:
         if replay is not None:
             return replay
 
-        voice_path = Path(command.voice_wav_path).expanduser().resolve()
         if not voice_path.is_file():
             raise SemanticValidationDomainError(
-                f"Voice WAV input does not exist: {voice_path}",
+                "Voice WAV input file was not found.",
                 code="voice_input_missing",
             )
 
         started = time.perf_counter()
         job_id = f"ren-{uuid.uuid4().hex[:12]}"
-        job_dir = self._work_root / job_id
+        job_dir = validate_safe_file_path(
+            str(self._work_root / job_id),
+            "jobDir",
+            allowed_roots=(self._work_root,),
+        )
         job_dir.mkdir(parents=True, exist_ok=True)
 
         aspect_ratio, width, height = resolution_for_format(RenderFormat.MAIN_16_9)
         resolution = f"{width}x{height}"
 
-        norm_wav = job_dir / "voice_norm_48k.wav"
+        norm_wav = validate_safe_file_path(
+            str(job_dir / "voice_norm_48k.wav"),
+            "normalizedWavPath",
+            allowed_roots=(job_dir,),
+        )
         _ = self._audio.normalize_audio(
             voice_wav_path=str(voice_path),
             output_wav_path=str(norm_wav),
@@ -150,7 +169,11 @@ class MediaRenderService:
             segments=command.segments,
         )
 
-        output_mp4 = job_dir / f"{job_id}_16_9.mp4"
+        output_mp4 = validate_safe_file_path(
+            str(job_dir / f"{job_id}_16_9.mp4"),
+            "outputMp4Path",
+            allowed_roots=(job_dir,),
+        )
         duration_seconds, encoder = self._composer.compose_episode(
             normalized_wav_path=str(norm_wav),
             visuals=visuals,
@@ -228,6 +251,12 @@ class MediaRenderService:
                 code="short_window_out_of_bounds",
             )
 
+        source_video = validate_safe_file_path(
+            source_job.video_artifact_path,
+            "sourceVideoArtifactPath",
+            allowed_roots=(self._work_root,),
+        )
+
         fmt = (
             RenderFormat.SHORT_VERTICAL_9_16
             if command.aspect_ratio == ShortAspectRatio.VERTICAL_9_16
@@ -238,7 +267,11 @@ class MediaRenderService:
 
         started = time.perf_counter()
         job_id = f"sht-{uuid.uuid4().hex[:12]}"
-        job_dir = self._work_root / job_id
+        job_dir = validate_safe_file_path(
+            str(self._work_root / job_id),
+            "jobDir",
+            allowed_roots=(self._work_root,),
+        )
         job_dir.mkdir(parents=True, exist_ok=True)
 
         overlay_png, thumb_png, srt_path = self._visuals.render_short_overlay(
@@ -248,9 +281,13 @@ class MediaRenderService:
             fmt=fmt,
             duration_seconds=command.duration_seconds,
         )
-        output_mp4 = job_dir / f"{job_id}_{aspect_ratio.replace(':', 'x')}.mp4"
+        output_mp4 = validate_safe_file_path(
+            str(job_dir / f"{job_id}_{aspect_ratio.replace(':', 'x')}.mp4"),
+            "outputMp4Path",
+            allowed_roots=(job_dir,),
+        )
         actual_duration, encoder = self._composer.cut_short(
-            source_mp4_path=source_job.video_artifact_path,
+            source_mp4_path=str(source_video),
             overlay_png_path=overlay_png,
             output_mp4_path=str(output_mp4),
             start_seconds=command.start_seconds,

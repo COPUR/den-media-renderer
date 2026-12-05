@@ -4,24 +4,29 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DEN_MEDIA_PORT=8095 \
     DEN_RENDER_DRY_RUN_DEFAULT=true \
-    DEN_PUBLISHING_ENABLED=false
+    DEN_PUBLISHING_ENABLED=false \
+    DEN_MEDIA_WORK_ROOT=/var/lib/den-media-renderer/work \
+    DEN_ALLOWED_AUDIO_ROOTS=/var/lib/den-media-renderer/inputs:/var/lib/den-media-renderer/work
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg=7:5.1.6-0+deb12u1 \
+    && apt-get install -y --no-install-recommends ffmpeg=7:5.1.9-0+deb12u1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system den \
     && useradd --system --gid den --create-home den
 
 WORKDIR /app
 
-COPY pyproject.toml requirements.txt ./
-RUN pip install --no-cache-dir --require-hashes=false -r requirements.txt
-
+COPY pyproject.toml uv.lock LICENSE README.md ./
 COPY src ./src
 COPY contracts ./contracts
 COPY api-manifest.yaml ./api-manifest.yaml
-RUN pip install --no-cache-dir --no-deps . \
-    && mkdir -p /var/lib/den-media-renderer \
+
+RUN pip install --no-cache-dir uv==0.12.19 \
+    && uv export --frozen --no-dev --no-emit-project -o /tmp/requirements.txt \
+    && uv pip install --system --no-cache --require-hashes -r /tmp/requirements.txt \
+    && uv pip install --system --no-cache --no-deps . \
+    && rm -f /tmp/requirements.txt \
+    && mkdir -p /var/lib/den-media-renderer/inputs /var/lib/den-media-renderer/work \
     && chown -R den:den /app /var/lib/den-media-renderer
 
 USER den

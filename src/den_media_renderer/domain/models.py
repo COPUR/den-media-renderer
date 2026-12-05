@@ -10,9 +10,11 @@ import re
 import secrets
 from typing import Any
 
-from .exceptions import SemanticValidationDomainError, ValidationDomainError
+from .exceptions import ForbiddenDomainError, SemanticValidationDomainError, ValidationDomainError
 
 MAX_SHORT_DURATION_SECONDS = 180.0
+MIN_IDEMPOTENCY_KEY_LENGTH = 8
+MAX_IDEMPOTENCY_KEY_LENGTH = 128
 TARGET_LUFS = -14.0
 IDEMPOTENCY_TTL_HOURS = 24
 CE_SPECVERSION = "1.0"
@@ -54,25 +56,64 @@ def resolution_for_format(fmt: RenderFormat) -> tuple[str, int, int]:
 
 
 def ensure_valid_traceparent(candidate: str | None) -> str:
-    if candidate and TRACEPARENT_RE.match(candidate.strip()):
-        return candidate.strip()
-    trace_id = secrets.token_hex(16)
-    while trace_id == "0" * 32:
+    if candidate is None:
         trace_id = secrets.token_hex(16)
-    span_id = secrets.token_hex(8)
-    while span_id == "0" * 16:
+        while trace_id == "0" * 32:
+            trace_id = secrets.token_hex(16)
         span_id = secrets.token_hex(8)
-    return f"00-{trace_id}-{span_id}-01"
+        while span_id == "0" * 16:
+            span_id = secrets.token_hex(8)
+        return f"00-{trace_id}-{span_id}-01"
+
+    cleaned = candidate.strip()
+    if not cleaned or not TRACEPARENT_RE.match(cleaned):
+        raise ValidationDomainError(
+            "traceparent header must match W3C format '00-<32hex>-<16hex>-<2hex>' with non-zero IDs.",
+            code="invalid_traceparent",
+        )
+    return cleaned
 
 
-def validate_safe_file_path(raw_path: str, field_name: str) -> Path:
-    if not raw_path or not raw_path.strip():
+def validate_idempotency_key(raw_key: str) -> str:
+    cleaned = (raw_key or "").strip()
+    if not cleaned:
+        raise ValidationDomainError(
+            "Idempotency-Key header is required.",
+            code="idempotency_key_required",
+        )
+    if len(cleaned) < MIN_IDEMPOTENCY_KEY_LENGTH or len(cleaned) > MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise ValidationDomainError(
+            f"Idempotency-Key must be between {MIN_IDEMPOTENCY_KEY_LENGTH} and "
+            f"{MAX_IDEMPOTENCY_KEY_LENGTH} characters.",
+            code="idempotency_key_invalid",
+        )
+    return cleaned
+
+
+def validate_safe_file_path(
+    raw_path: str,
+    field_name: str,
+    *,
+    allowed_roots: tuple[Path, ...] | None = None,
+) -> Path:
+    if not raw_path or not raw_path.strip() or "\x00" in raw_path:
         raise ValidationDomainError(f"{field_name} is required.", code="invalid_path")
     cleaned = raw_path.strip()
     candidate = Path(cleaned)
     if ".." in candidate.parts:
-        raise ValidationDomainError(f"{field_name} must not contain '..' traversal segments.", code="unsafe_path")
-    return candidate
+        raise ValidationDomainError(
+            f"{field_name} must not contain '..' traversal segments.",
+            code="unsafe_path",
+        )
+    resolved = candidate.expanduser().resolve(strict=False)
+    if allowed_roots is not None:
+        normalized_roots = tuple(root.expanduser().resolve(strict=False) for root in allowed_roots)
+        if not normalized_roots or not any(resolved.is_relative_to(root) for root in normalized_roots):
+            raise ForbiddenDomainError(
+                f"{field_name} resolves outside permitted media directories.",
+                code="forbidden_path",
+            )
+    return resolved
 
 
 @dataclass(frozen=True)
@@ -117,14 +158,15 @@ class RenderEpisodeCommand:
             raise ValidationDomainError("Episode title must be at least 3 characters.")
         if len(self.mandate_id.strip()) < 3:
             raise ValidationDomainError("mandateId must be at least 3 characters.")
-        if len(self.idempotency_key.strip()) < 8:
-            raise ValidationDomainError("Idempotency-Key must be at least 8 characters.", code="idempotency_key_invalid")
+        validate_idempotency_key(self.idempotency_key)
+        ensure_valid_traceparent(self.traceparent)
         if not self.segments:
             raise ValidationDomainError("At least one storyboard segment is required.")
         validate_safe_file_path(self.voice_wav_path, "voiceWavPath")
         if self.topic_key == TopicKey.WEEKLY_TR_EV_TARIFF and not self.tr_tariff_trigger_active:
             raise SemanticValidationDomainError(
-                "Conditional weekly-tr-ev-tariff episode is disabled until weekly TR regulation/tariff/charging news triggers it.",
+                "Conditional weekly-tr-ev-tariff episode is disabled until weekly TR "
+                "regulation/tariff/charging news triggers it.",
                 code="tr_tariff_trigger_inactive",
             )
 
@@ -149,8 +191,8 @@ class CutShortCommand:
             raise ValidationDomainError("Short clip title must be at least 3 characters.")
         if len(self.mandate_id.strip()) < 3:
             raise ValidationDomainError("mandateId must be at least 3 characters.")
-        if len(self.idempotency_key.strip()) < 8:
-            raise ValidationDomainError("Idempotency-Key must be at least 8 characters.", code="idempotency_key_invalid")
+        validate_idempotency_key(self.idempotency_key)
+        ensure_valid_traceparent(self.traceparent)
         if self.start_seconds < 0:
             raise ValidationDomainError("startSeconds must be >= 0.")
         if self.duration_seconds <= 0 or self.duration_seconds > MAX_SHORT_DURATION_SECONDS:

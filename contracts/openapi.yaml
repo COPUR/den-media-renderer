@@ -3,6 +3,9 @@ jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: DEN Media Renderer API
   version: 1.0.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
   summary: Self-hosted OSS video/Shorts composer combining separate Kizagan-TTS voice tracks and Pillow visuals with ffmpeg (-14 LUFS + burned captions + thumbnail overlay).
   description: >
     Contract-first OpenAPI 3.1 specification (Draft 2020-12, type arrays without nullable keywords) for
@@ -14,14 +17,17 @@ servers:
     description: Local DEN Media Renderer service
 tags:
   - name: Health
+    description: Service liveness and local ffmpeg runtime probe
   - name: MediaRenders
+    description: Local 16:9 episode composition and <=180s Short clipping endpoints
   - name: Outbox
+    description: Transactional CloudEvents 1.0 outbox inspection endpoints
 components:
   securitySchemes:
     BearerDpopOrInternalAdmin:
       type: http
       scheme: bearer
-      description: Bearer internal operator/pipeline token with media:render or media:read scope.
+      description: Server-verified Bearer internal operator/pipeline token with media:render or media:read scope.
   parameters:
     IdempotencyKeyHeader:
       name: Idempotency-Key
@@ -210,6 +216,71 @@ components:
           format: date-time
         idempotentReplay:
           type: boolean
+    MediaVideoRenderedPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - jobId
+        - topicKey
+        - locale
+        - format
+        - aspectRatio
+        - resolution
+        - durationSeconds
+        - targetLufs
+        - ffmpegVersion
+        - videoEncoder
+        - captionsBurned
+        - dryRun
+        - publishingEnabled
+        - videoArtifactPath
+        - captionsArtifactPath
+        - thumbnailArtifactPath
+        - mandateId
+        - renderedAt
+      properties:
+        jobId:
+          type: string
+        topicKey:
+          $ref: "#/components/schemas/TopicKey"
+        locale:
+          $ref: "#/components/schemas/Locale"
+        format:
+          $ref: "#/components/schemas/RenderFormat"
+        aspectRatio:
+          type: string
+          enum: ["16:9", "9:16", "1:1"]
+        resolution:
+          type: string
+          enum: ["1920x1080", "1080x1920", "1080x1080"]
+        durationSeconds:
+          type: number
+        targetLufs:
+          type: number
+        ffmpegVersion:
+          type: string
+        videoEncoder:
+          type: string
+        captionsBurned:
+          type: boolean
+        dryRun:
+          type: boolean
+        publishingEnabled:
+          type: boolean
+          const: false
+        videoArtifactPath:
+          type: string
+        captionsArtifactPath:
+          type: string
+        thumbnailArtifactPath:
+          type: string
+        sourceMainJobId:
+          type: ["string", "null"]
+        mandateId:
+          type: string
+        renderedAt:
+          type: string
+          format: date-time
     OutboxEventView:
       type: object
       additionalProperties: false
@@ -219,19 +290,23 @@ components:
           type: string
         ce_type:
           type: string
+          const: den.media.video.rendered.v1
         ce_specversion:
           type: string
+          const: "1.0"
         ce_source:
           type: string
+          const: /daily-ev-news-agent/den-media-renderer
         ce_time:
           type: string
+          format: date-time
         traceparent:
           type: string
+          pattern: "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$"
         mandateid:
           type: string
         payload:
-          type: object
-          additionalProperties: true
+          $ref: "#/components/schemas/MediaVideoRenderedPayload"
     ProblemDetails:
       type: object
       additionalProperties: false
@@ -254,6 +329,7 @@ paths:
     get:
       tags: [Health]
       operationId: getHealth
+      summary: Service liveness and local ffmpeg binary readiness check
       security: []
       responses:
         "200":
@@ -271,6 +347,12 @@ paths:
                     type: string
                   publishingEnabled:
                     type: boolean
+        "405":
+          description: HTTP method not allowed on health endpoint
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
   /api/v1/renders:
     post:
       tags: [MediaRenders]
@@ -299,33 +381,33 @@ paths:
               schema:
                 $ref: "#/components/schemas/RenderJobView"
         "400":
-          description: Invalid payload or missing Idempotency-Key
+          description: Invalid payload, invalid traceparent, traversal path, or missing Idempotency-Key
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "401":
           description: Missing or invalid bearer token
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "403":
-          description: Insufficient scope
+          description: Insufficient scope or path resolves outside permitted media directories
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "409":
           description: Idempotency-Key conflict
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "422":
-          description: Conditional TR tariff trigger inactive or semantic validation failure
+          description: Conditional TR tariff trigger inactive, request schema error, or semantic validation failure
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
   /api/v1/renders/shorts:
@@ -355,28 +437,47 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RenderJobView"
+        "400":
+          description: Invalid payload, invalid traceparent, or missing/invalid Idempotency-Key
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope or forbidden media path
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Source main render job not found
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "409":
           description: Idempotency-Key conflict
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "422":
-          description: Short duration exceeds 180s YouTube Shorts limit or out of range
+          description: Short duration exceeds 180s YouTube Shorts limit or request schema validation failed
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
   /api/v1/renders/{jobId}:
     get:
       tags: [MediaRenders]
       operationId: getRenderJob
+      summary: Fetch status and local artifact metadata for a rendered episode or Short job
       parameters:
         - $ref: "#/components/parameters/JobIdParam"
       responses:
@@ -386,16 +487,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RenderJobView"
+        "400":
+          description: Invalid jobId parameter
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
         "404":
           description: Render job not found
           content:
-            application/json:
+            application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
   /api/v1/outbox/events:
     get:
       tags: [Outbox]
       operationId: listOutboxEvents
+      summary: List transactional CloudEvents 1.0 outbox records emitted for completed renders
       responses:
         "200":
           description: CloudEvents v1.0 outbox records
@@ -405,3 +525,15 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/OutboxEventView"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"

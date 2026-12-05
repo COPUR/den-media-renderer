@@ -1,5 +1,6 @@
 from .exceptions import (
     ConflictDomainError,
+    ForbiddenDomainError,
     MediaDomainError,
     NotFoundDomainError,
     SemanticValidationDomainError,
@@ -12,7 +13,9 @@ from .models import (
     CE_SPECVERSION,
     CE_TYPE_RENDERED,
     IDEMPOTENCY_TTL_HOURS,
+    MAX_IDEMPOTENCY_KEY_LENGTH,
     MAX_SHORT_DURATION_SECONDS,
+    MIN_IDEMPOTENCY_KEY_LENGTH,
     TARGET_LUFS,
     CutShortCommand,
     IdempotencyRecord,
@@ -27,6 +30,8 @@ from .models import (
     VisualBundle,
     ensure_valid_traceparent,
     resolution_for_format,
+    validate_idempotency_key,
+    validate_safe_file_path,
 )
 
 __all__ = [
@@ -36,10 +41,13 @@ __all__ = [
     "CE_TYPE_RENDERED",
     "ConflictDomainError",
     "CutShortCommand",
+    "ForbiddenDomainError",
     "IDEMPOTENCY_TTL_HOURS",
     "IdempotencyRecord",
     "Locale",
+    "MAX_IDEMPOTENCY_KEY_LENGTH",
     "MAX_SHORT_DURATION_SECONDS",
+    "MIN_IDEMPOTENCY_KEY_LENGTH",
     "MediaDomainError",
     "NotFoundDomainError",
     "OutboxEvent",
@@ -56,4 +64,6 @@ __all__ = [
     "VisualBundle",
     "ensure_valid_traceparent",
     "resolution_for_format",
+    "validate_idempotency_key",
+    "validate_safe_file_path",
 ]
