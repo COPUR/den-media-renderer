@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools==75.8.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "den-media-renderer"
+version = "1.0.0"
+description = "Self-hosted OSS EV news video, Shorts & LUFS media composition renderer for DEN (NEWS-13/15)"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+license = { file = "LICENSE" }
+dependencies = [
+  "fastapi==0.115.6",
+  "uvicorn==0.34.0",
+  "pydantic==2.10.4",
+  "pillow==11.1.0",
+  "pyyaml==6.0.2",
+  "jsonschema==4.23.0",
+  "python-multipart==0.0.20",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx==0.28.1",
+  "pytest==8.3.4",
+  "pytest-cov==6.0.0",
+  "ruff==0.8.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--cov=den_media_renderer --cov-report=term-missing --cov-fail-under=85"
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
