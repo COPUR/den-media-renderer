@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  verify:
+    name: Lint, Contracts & Pytest (>85% coverage)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.13.18
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13.18"
+
+      - name: Setup uv 0.12.19
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          version: "0.12.19"
+
+      - name: Install OSS ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install frozen dependencies from uv.lock
+        run: |
+          uv lock --check
+          uv sync --frozen --extra dev
+
+      - name: Ruff lint
+        run: uv run --frozen ruff check src tests scripts
+
+      - name: Verify zero framework imports in domain
+        run: |
+          uv run --frozen python - <<'PY'
+          import ast, pathlib, sys
+          forbidden = ("fastapi", "pydantic", "uvicorn", "PIL", "sqlite3", "subprocess", "httpx")
+          for path in pathlib.Path("src/den_media_renderer/domain").rglob("*.py"):
+              tree = ast.parse(path.read_text(encoding="utf-8"))
+              for node in ast.walk(tree):
+                  names = []
+                  if isinstance(node, ast.Import):
+                      names = [a.name for a in node.names]
+                  elif isinstance(node, ast.ImportFrom) and node.module:
+                      names = [node.module]
+                  for name in names:
+                      if any(name == bad or name.startswith(bad + ".") for bad in forbidden):
+                          print(f"Forbidden import {name} in {path}", file=sys.stderr)
+                          sys.exit(1)
+          print("Hexagonal domain zero-framework import boundary verified.")
+          PY
+
+      - name: Run pytest suite with >85% coverage gate
+        run: uv run --frozen pytest --cov-fail-under=85
+
+      - name: Verify Docker image build uses uv.lock hashes without dev tools
+        run: |
+          docker build -t den-media-renderer:ci-verify .
+          docker run --rm den-media-renderer:ci-verify python -c "import importlib.util, fastapi; assert importlib.util.find_spec('pytest') is None and importlib.util.find_spec('ruff') is None"
+
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

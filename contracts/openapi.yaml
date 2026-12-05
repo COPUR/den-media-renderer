@@ -1,0 +1,539 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: DEN Media Renderer API
+  version: 1.0.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  summary: Self-hosted OSS video/Shorts composer combining separate Kizagan-TTS voice tracks and Pillow visuals with ffmpeg (-14 LUFS + burned captions + thumbnail overlay).
+  description: >
+    Contract-first OpenAPI 3.1 specification (Draft 2020-12, type arrays without nullable keywords) for
+    COPUR/den-media-renderer (DEN-66 / DEC-7 / DEN-69). Supports 15-min 16:9 main episodes
+    (weekly-global-ev and conditional weekly-tr-ev-tariff) and <=180s square (1:1) / vertical (9:16)
+    YouTube Shorts, Reels, TikTok, and X clips. Keeps dryRun=true by default and never publishes externally.
+servers:
+  - url: http://127.0.0.1:8095
+    description: Local DEN Media Renderer service
+tags:
+  - name: Health
+    description: Service liveness and local ffmpeg runtime probe
+  - name: MediaRenders
+    description: Local 16:9 episode composition and <=180s Short clipping endpoints
+  - name: Outbox
+    description: Transactional CloudEvents 1.0 outbox inspection endpoints
+components:
+  securitySchemes:
+    BearerDpopOrInternalAdmin:
+      type: http
+      scheme: bearer
+      description: Server-verified Bearer internal operator/pipeline token with media:render or media:read scope.
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    TraceparentHeader:
+      name: traceparent
+      in: header
+      required: false
+      schema:
+        type: string
+        pattern: "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$"
+    JobIdParam:
+      name: jobId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 6
+        maxLength: 128
+  schemas:
+    TopicKey:
+      type: string
+      enum: [weekly-global-ev, weekly-tr-ev-tariff]
+    Locale:
+      type: string
+      enum: [global, tr]
+    RenderFormat:
+      type: string
+      enum: [main_16_9, short_vertical_9_16, short_square_1_1]
+    ShortAspectRatio:
+      type: string
+      enum: ["9:16", "1:1"]
+    StoryboardSegmentInput:
+      type: object
+      additionalProperties: false
+      required: [title, caption, startSeconds, endSeconds]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        caption:
+          type: string
+          minLength: 1
+          maxLength: 500
+        startSeconds:
+          type: number
+          minimum: 0
+        endSeconds:
+          type: number
+          exclusiveMinimum: 0
+        sourceBadge:
+          type: ["string", "null"]
+    RenderEpisodeRequest:
+      type: object
+      additionalProperties: false
+      required: [topicKey, locale, title, voiceWavPath, mandateId, segments]
+      properties:
+        topicKey:
+          $ref: "#/components/schemas/TopicKey"
+        locale:
+          $ref: "#/components/schemas/Locale"
+        title:
+          type: string
+          minLength: 3
+          maxLength: 180
+        subtitle:
+          type: ["string", "null"]
+        voiceWavPath:
+          type: string
+          minLength: 3
+        mandateId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        trTariffTriggerActive:
+          type: boolean
+          default: false
+        dryRun:
+          type: boolean
+          default: true
+        segments:
+          type: array
+          minItems: 1
+          maxItems: 120
+          items:
+            $ref: "#/components/schemas/StoryboardSegmentInput"
+    CutShortRequest:
+      type: object
+      additionalProperties: false
+      required: [sourceMainJobId, aspectRatio, startSeconds, durationSeconds, title, mandateId]
+      properties:
+        sourceMainJobId:
+          type: string
+          minLength: 6
+          maxLength: 128
+        aspectRatio:
+          $ref: "#/components/schemas/ShortAspectRatio"
+        startSeconds:
+          type: number
+          minimum: 0
+        durationSeconds:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 180
+        title:
+          type: string
+          minLength: 3
+          maxLength: 160
+        captionOverlay:
+          type: ["string", "null"]
+        mandateId:
+          type: string
+          minLength: 3
+          maxLength: 128
+        dryRun:
+          type: boolean
+          default: true
+    RenderJobView:
+      type: object
+      additionalProperties: false
+      required:
+        - jobId
+        - topicKey
+        - locale
+        - format
+        - aspectRatio
+        - resolution
+        - durationSeconds
+        - targetLufs
+        - videoArtifactPath
+        - captionsArtifactPath
+        - thumbnailArtifactPath
+        - ffmpegVersion
+        - videoEncoder
+        - wallClockSeconds
+        - dryRun
+        - publishingEnabled
+        - mandateId
+        - createdAt
+        - idempotentReplay
+      properties:
+        jobId:
+          type: string
+        topicKey:
+          $ref: "#/components/schemas/TopicKey"
+        locale:
+          $ref: "#/components/schemas/Locale"
+        format:
+          $ref: "#/components/schemas/RenderFormat"
+        aspectRatio:
+          type: string
+        resolution:
+          type: string
+        durationSeconds:
+          type: number
+        targetLufs:
+          type: number
+        videoArtifactPath:
+          type: string
+        captionsArtifactPath:
+          type: string
+        thumbnailArtifactPath:
+          type: string
+        sourceMainJobId:
+          type: ["string", "null"]
+        ffmpegVersion:
+          type: string
+        videoEncoder:
+          type: string
+        wallClockSeconds:
+          type: number
+        dryRun:
+          type: boolean
+        publishingEnabled:
+          type: boolean
+        mandateId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        idempotentReplay:
+          type: boolean
+    MediaVideoRenderedPayload:
+      type: object
+      additionalProperties: false
+      required:
+        - jobId
+        - topicKey
+        - locale
+        - format
+        - aspectRatio
+        - resolution
+        - durationSeconds
+        - targetLufs
+        - ffmpegVersion
+        - videoEncoder
+        - captionsBurned
+        - dryRun
+        - publishingEnabled
+        - videoArtifactPath
+        - captionsArtifactPath
+        - thumbnailArtifactPath
+        - mandateId
+        - renderedAt
+      properties:
+        jobId:
+          type: string
+        topicKey:
+          $ref: "#/components/schemas/TopicKey"
+        locale:
+          $ref: "#/components/schemas/Locale"
+        format:
+          $ref: "#/components/schemas/RenderFormat"
+        aspectRatio:
+          type: string
+          enum: ["16:9", "9:16", "1:1"]
+        resolution:
+          type: string
+          enum: ["1920x1080", "1080x1920", "1080x1080"]
+        durationSeconds:
+          type: number
+        targetLufs:
+          type: number
+        ffmpegVersion:
+          type: string
+        videoEncoder:
+          type: string
+        captionsBurned:
+          type: boolean
+        dryRun:
+          type: boolean
+        publishingEnabled:
+          type: boolean
+          const: false
+        videoArtifactPath:
+          type: string
+        captionsArtifactPath:
+          type: string
+        thumbnailArtifactPath:
+          type: string
+        sourceMainJobId:
+          type: ["string", "null"]
+        mandateId:
+          type: string
+        renderedAt:
+          type: string
+          format: date-time
+    OutboxEventView:
+      type: object
+      additionalProperties: false
+      required: [ce_id, ce_type, ce_specversion, ce_source, ce_time, traceparent, mandateid, payload]
+      properties:
+        ce_id:
+          type: string
+        ce_type:
+          type: string
+          const: den.media.video.rendered.v1
+        ce_specversion:
+          type: string
+          const: "1.0"
+        ce_source:
+          type: string
+          const: /daily-ev-news-agent/den-media-renderer
+        ce_time:
+          type: string
+          format: date-time
+        traceparent:
+          type: string
+          pattern: "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$"
+        mandateid:
+          type: string
+        payload:
+          $ref: "#/components/schemas/MediaVideoRenderedPayload"
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, detail, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+security:
+  - BearerDpopOrInternalAdmin: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Service liveness and local ffmpeg binary readiness check
+      security: []
+      responses:
+        "200":
+          description: Service health
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, ffmpegVersion, publishingEnabled]
+                properties:
+                  status:
+                    type: string
+                  ffmpegVersion:
+                    type: string
+                  publishingEnabled:
+                    type: boolean
+        "405":
+          description: HTTP method not allowed on health endpoint
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/renders:
+    post:
+      tags: [MediaRenders]
+      operationId: renderMainEpisode
+      summary: Compose a 16:9 main episode by combining separate voice WAV and Pillow storyboard visuals via ffmpeg (-14 LUFS + burned captions).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/TraceparentHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenderEpisodeRequest"
+      responses:
+        "201":
+          description: Episode rendered (or 200 on idempotent replay)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderJobView"
+        "200":
+          description: Idempotent replay of previously rendered episode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderJobView"
+        "400":
+          description: Invalid payload, invalid traceparent, traversal path, or missing Idempotency-Key
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope or path resolves outside permitted media directories
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Idempotency-Key conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Conditional TR tariff trigger inactive, request schema error, or semantic validation failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/renders/shorts:
+    post:
+      tags: [MediaRenders]
+      operationId: cutShortClip
+      summary: Cut a <=180s vertical (9:16) or square (1:1) Short/Reel/TikTok/X clip from a rendered main 16:9 episode.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/TraceparentHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CutShortRequest"
+      responses:
+        "201":
+          description: Short clip rendered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderJobView"
+        "200":
+          description: Idempotent replay of previously cut Short clip
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderJobView"
+        "400":
+          description: Invalid payload, invalid traceparent, or missing/invalid Idempotency-Key
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope or forbidden media path
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Source main render job not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Idempotency-Key conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Short duration exceeds 180s YouTube Shorts limit or request schema validation failed
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/renders/{jobId}:
+    get:
+      tags: [MediaRenders]
+      operationId: getRenderJob
+      summary: Fetch status and local artifact metadata for a rendered episode or Short job
+      parameters:
+        - $ref: "#/components/parameters/JobIdParam"
+      responses:
+        "200":
+          description: Render job status and artifact metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RenderJobView"
+        "400":
+          description: Invalid jobId parameter
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Render job not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/outbox/events:
+    get:
+      tags: [Outbox]
+      operationId: listOutboxEvents
+      summary: List transactional CloudEvents 1.0 outbox records emitted for completed renders
+      responses:
+        "200":
+          description: CloudEvents v1.0 outbox records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OutboxEventView"
+        "401":
+          description: Missing or invalid bearer token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"

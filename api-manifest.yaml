@@ -1,0 +1,53 @@
+apiVersion: apisouq.internal/v1alpha1
+kind: ApiServiceManifest
+metadata:
+  serviceId: den-media-renderer
+  card: DEN-66
+  benchmarkCard: DEN-69
+  decision: DEC-7
+  owner: daily-ev-news-agent
+  domain: weekly-video-rendering
+  contractFirst: true
+  registeredExternally: false
+  registrationHoldReason: Held in-repo only during DEN-66/DEN-69 delivery (zero external push to COPUR/Api-Souq-Plus).
+spec:
+  contracts:
+    openapi:
+      path: contracts/openapi.yaml
+      version: "3.1.0"
+      jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+    asyncapi:
+      path: contracts/asyncapi.yaml
+      version: "3.0.0"
+      channels:
+        - den.media.video.rendered.v1
+  formats:
+    mainEpisode:
+      aspectRatio: "16:9"
+      resolution: "1920x1080"
+      targetDurationSeconds: 900
+      topics:
+        - weekly-global-ev
+        - weekly-tr-ev-tariff
+    shorts:
+      maxDurationSeconds: 180
+      allowedAspects:
+        - "9:16"
+        - "1:1"
+  guardrails:
+    voiceModelRef: AlicanKiraz0/Kizagan-TTS-v1.0
+    separateVoiceAndVisuals: true
+    loudnessTargetLufs: -14
+    dryRunDefault: true
+    publishingEnabled: false
+    paidSaasAllowed: false
+    idempotencyWindowHours: 24
+    cloudEventsSpecVersion: "1.0"
+    requiredCloudEventsHeaders:
+      - ce_id
+      - ce_type
+      - ce_specversion
+      - ce_source
+      - ce_time
+      - traceparent
+      - mandateid

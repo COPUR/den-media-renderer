@@ -1,0 +1,135 @@
+asyncapi: 3.0.0
+info:
+  title: DEN Media Renderer - Video Composition Events
+  version: 1.0.0
+  description: >
+    Transactional outbox event contract for DEN-66 (NEWS-13/15). Emitted atomically when
+    a local OSS ffmpeg + Pillow composition completes for a main 16:9 episode or a cut
+    <=180s Short/Reel/TikTok/X clip. Strict additionalProperties=false, CloudEvents 1.0 headers,
+    and valid non-zero W3C traceparent.
+defaultContentType: application/json
+servers:
+  kafkaLocal:
+    host: 127.0.0.1:9092
+    protocol: kafka
+    description: Local KRaft Kafka broker fed by den-media-renderer transactional outbox
+components:
+  schemas:
+    CloudEventHeaders:
+      type: object
+      additionalProperties: false
+      required:
+        - ce_id
+        - ce_type
+        - ce_specversion
+        - ce_source
+        - ce_time
+        - traceparent
+        - mandateid
+      properties:
+        ce_id:
+          type: string
+        ce_type:
+          type: string
+          const: den.media.video.rendered.v1
+        ce_specversion:
+          type: string
+          const: "1.0"
+        ce_source:
+          type: string
+          const: /daily-ev-news-agent/den-media-renderer
+        ce_time:
+          type: string
+          format: date-time
+        traceparent:
+          type: string
+          pattern: "^00-(?!0{32})[0-9a-f]{32}-(?!0{16})[0-9a-f]{16}-[0-9a-f]{2}$"
+        mandateid:
+          type: string
+  messages:
+    MediaVideoRendered:
+      name: MediaVideoRendered
+      contentType: application/json
+      headers:
+        $ref: "#/components/schemas/CloudEventHeaders"
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - jobId
+          - topicKey
+          - locale
+          - format
+          - aspectRatio
+          - resolution
+          - durationSeconds
+          - targetLufs
+          - ffmpegVersion
+          - videoEncoder
+          - captionsBurned
+          - dryRun
+          - publishingEnabled
+          - videoArtifactPath
+          - captionsArtifactPath
+          - thumbnailArtifactPath
+          - mandateId
+          - renderedAt
+        properties:
+          jobId:
+            type: string
+          topicKey:
+            type: string
+            enum: [weekly-global-ev, weekly-tr-ev-tariff]
+          locale:
+            type: string
+            enum: [global, tr]
+          format:
+            type: string
+            enum: [main_16_9, short_vertical_9_16, short_square_1_1]
+          aspectRatio:
+            type: string
+            enum: ["16:9", "9:16", "1:1"]
+          resolution:
+            type: string
+            enum: ["1920x1080", "1080x1920", "1080x1080"]
+          durationSeconds:
+            type: number
+          targetLufs:
+            type: number
+          ffmpegVersion:
+            type: string
+          videoEncoder:
+            type: string
+          captionsBurned:
+            type: boolean
+          dryRun:
+            type: boolean
+          publishingEnabled:
+            type: boolean
+            const: false
+          videoArtifactPath:
+            type: string
+          captionsArtifactPath:
+            type: string
+          thumbnailArtifactPath:
+            type: string
+          sourceMainJobId:
+            type: ["string", "null"]
+          mandateId:
+            type: string
+          renderedAt:
+            type: string
+            format: date-time
+channels:
+  mediaVideoRendered:
+    address: den.media.video.rendered.v1
+    messages:
+      MediaVideoRendered:
+        $ref: "#/components/messages/MediaVideoRendered"
+operations:
+  publishMediaVideoRendered:
+    action: send
+    channel:
+      $ref: "#/channels/mediaVideoRendered"
+    messages:
+      - $ref: "#/channels/mediaVideoRendered/messages/MediaVideoRendered"

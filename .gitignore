@@ -13,6 +13,11 @@ htmlcov/
 dist/
 build/
 
+# Governance baseline ignores (required by check-no-build-artifacts.sh)
+*.class
+**/bin/main/
+node_modules/
+
 # Rendered media artifacts (NEVER commit MP4/WAV/SRT/PNG outputs)
 *.mp4
 *.mov
