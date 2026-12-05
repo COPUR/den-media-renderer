@@ -1,0 +1,35 @@
+# Python environments & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Rendered media artifacts (NEVER commit MP4/WAV/SRT/PNG outputs)
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.aac
+*.srt
+*.vtt
+*.db
+*.sqlite3
+work/
+out/
+artifacts/
+
+# OS & editor files
+.DS_Store
+.env
+.env.*
+!.env.example
