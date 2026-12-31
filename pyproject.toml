@@ -10,19 +10,19 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 license = { file = "LICENSE" }
 dependencies = [
-  "fastapi==0.115.6",
-  "uvicorn==0.34.0",
+  "fastapi==0.168.0",
+  "uvicorn==0.56.0",
   "pydantic==2.10.4",
-  "pillow==11.1.0",
+  "pillow==13.0.0",
   "pyyaml==6.0.2",
   "jsonschema==4.23.0",
-  "python-multipart==0.0.20",
+  "python-multipart==0.0.34",
 ]
 
 [project.optional-dependencies]
 dev = [
   "httpx==0.28.1",
-  "pytest==8.3.4",
+  "pytest==9.2.0",
   "pytest-cov==6.0.0",
   "ruff==0.8.4",
 ]
