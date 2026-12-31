@@ -4,9 +4,9 @@ Self-hosted, self-owned open-source video, burned-caption, `-14 LUFS` audio norm
 
 ## 1. Point of View and value pitch
 
-- **Who it serves:** `DEN` weekly editorial automation (`DEN-58`), local voice synthesis (`DEN-65` `Kizagan-TTS-v1.0`), and Ali's review/approval workflow.
+- **Who it serves:** `DEN` weekly editorial automation (`DEN-58`), local voice synthesis (`DEN-65` `Kizagan-TTS-v1.0`), and the owner's review/approval workflow.
 - **Problem solved:** Replaces expensive SaaS video/avatar APIs (`DEN-63`) with a deterministic local OSS composition pipeline where voice (`WAV` from `Kizagan-TTS-v1.0`) and visuals (`Pillow` storyboard cards, thumbnails, RGBA caption/title overlays) are produced separately and combined cleanly with Homebrew/Linux `ffmpeg`.
-- **Supported weekly formats (per Ali directive, 5 Dec 2026):**
+- **Supported weekly formats (per the owner directive, 5 Dec 2026):**
   1. **15-minute `16:9` (`1920x1080`) main episodes:** unconditional `weekly-global-ev` (`global`) and conditional `weekly-tr-ev-tariff` (`tr`, fail-closed unless `trTariffTriggerActive=true` from weekly TR regulation/tariff/charging news).
   2. **YouTube Shorts / Reels / TikTok / X clips cut from main episodes:** strictly `<= 180 seconds` (`3 minutes`), `9:16` vertical (`1080x1920`) or `1:1` square (`1080x1080`).
 
